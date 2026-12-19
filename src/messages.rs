@@ -25,6 +25,8 @@ pub enum Message {
     SelectNetwork(usize),
     SelectChannel(String),
     InterfaceSelected(String),
+    SearchQueryChanged(String),
+    ClearSearch,
     BrowseCaptureFile,
     CaptureFileSelected(Option<PathBuf>),
     DownloadCapturedPcap,

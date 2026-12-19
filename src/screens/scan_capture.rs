@@ -7,7 +7,7 @@
 
 use iced::widget::{
     button, column, container, horizontal_rule, horizontal_space, pick_list, row, scrollable,
-    Column,
+    text_input, Column,
 };
 use iced::{Element, Length, Theme};
 
@@ -45,6 +45,7 @@ pub struct ScanCaptureScreen {
     // Scan state
     pub networks: Vec<WifiNetwork>,
     pub selected_network: Option<usize>,
+    pub search_query: String,
     pub is_scanning: bool,
     pub interface_list: Vec<String>,
     pub selected_interface: String,
@@ -72,6 +73,7 @@ impl Default for ScanCaptureScreen {
         Self {
             networks: Vec::new(),
             selected_network: None,
+            search_query: String::new(),
             is_scanning: false,
             interface_list: Vec::new(),
             selected_interface: "en0".to_string(),
@@ -91,6 +93,16 @@ impl Default for ScanCaptureScreen {
 }
 
 impl ScanCaptureScreen {
+    /// Networks matching the current search query, paired with their index in `self.networks`.
+    pub fn filtered_networks(&self) -> Vec<(usize, &WifiNetwork)> {
+        let query = self.search_query.trim().to_lowercase();
+        self.networks
+            .iter()
+            .enumerate()
+            .filter(|(_, network)| query.is_empty() || network.ssid.to_lowercase().contains(&query))
+            .collect()
+    }
+
     pub fn view(&self, is_root: bool) -> Element<'_, Message> {
         // Left panel: Network list
         let left_panel = self.view_network_list();
@@ -167,6 +179,29 @@ impl ScanCaptureScreen {
         .spacing(10)
         .align_y(iced::Alignment::Center);
 
+        // Search input: filters the network list by SSID name
+        let search_input = text_input("Search networks by name...", &self.search_query)
+            .on_input(Message::SearchQueryChanged)
+            .padding(8)
+            .size(12)
+            .width(Length::Fill);
+        let search_row: Element<Message> = if self.search_query.is_empty() {
+            search_input.into()
+        } else {
+            row![
+                search_input,
+                horizontal_space().width(6),
+                button(text("Clear").size(11))
+                    .padding([8, 10])
+                    .style(theme::secondary_button_style)
+                    .on_press(Message::ClearSearch),
+            ]
+            .align_y(iced::Alignment::Center)
+            .into()
+        };
+
+        let filtered_networks = self.filtered_networks();
+
         // Network list
         let network_list: Element<Message> = if self.networks.is_empty() {
             if self.is_scanning {
@@ -189,12 +224,30 @@ impl ScanCaptureScreen {
                 .center_y(Length::Fill)
                 .into()
             }
+        } else if filtered_networks.is_empty() {
+            container(
+                column![
+                    text("No matching networks")
+                        .size(14)
+                        .color(colors::TEXT_DIM),
+                    text(format!(
+                        "No network name matches \"{}\"",
+                        self.search_query.trim()
+                    ))
+                    .size(11)
+                    .color(colors::TEXT_DIM),
+                ]
+                .spacing(4)
+                .align_x(iced::Alignment::Center),
+            )
+            .center_x(Length::Fill)
+            .center_y(Length::Fill)
+            .into()
         } else {
-            let items: Vec<Element<Message>> = self
-                .networks
+            let items: Vec<Element<Message>> = filtered_networks
                 .iter()
-                .enumerate()
                 .map(|(idx, network)| {
+                    let idx = *idx;
                     let is_selected = self.selected_network == Some(idx);
 
                     let security_color = if network.security.contains("WPA3") {
@@ -302,16 +355,21 @@ impl ScanCaptureScreen {
         };
 
         let network_count = if !self.networks.is_empty() {
-            Some(
-                text(format!("{} networks", self.networks.len()))
-                    .size(11)
-                    .color(colors::TEXT_DIM),
-            )
+            let label = if self.search_query.trim().is_empty() {
+                format!("{} networks", self.networks.len())
+            } else {
+                format!(
+                    "{} of {} networks",
+                    filtered_networks.len(),
+                    self.networks.len()
+                )
+            };
+            Some(text(label).size(11).color(colors::TEXT_DIM))
         } else {
             None
         };
 
-        let mut content = column![header, interface_row].spacing(10);
+        let mut content = column![header, interface_row, search_row].spacing(10);
 
         content = content.push(
             container(network_list)
@@ -687,5 +745,65 @@ impl ScanCaptureScreen {
             .width(Length::FillPortion(3))
             .height(Length::Fill)
             .into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn network(ssid: &str, bssid: &str) -> WifiNetwork {
+        WifiNetwork {
+            ssid: ssid.to_string(),
+            bssid: bssid.to_string(),
+            channel: "6".to_string(),
+            signal_strength: "-50".to_string(),
+            security: "WPA2".to_string(),
+        }
+    }
+
+    fn screen(query: &str) -> ScanCaptureScreen {
+        let mut s = ScanCaptureScreen::default();
+        s.networks = vec![
+            network("我的WiFi-5G", "AA:BB:CC:DD:EE:01"),
+            network("Yjbhr2025", "AA:BB:CC:DD:EE:02"),
+            network("办公室网络", "AA:BB:CC:DD:EE:03"),
+        ];
+        s.search_query = query.to_string();
+        s
+    }
+
+    #[test]
+    fn filter_empty_query_returns_all_networks_with_original_indices() {
+        let s = screen("");
+        let filtered = s.filtered_networks();
+        let ids: Vec<usize> = filtered.iter().map(|(idx, _)| *idx).collect();
+        assert_eq!(ids, vec![0, 1, 2]);
+    }
+
+    #[test]
+    fn filter_matches_chinese_substring_case_insensitively() {
+        let s = screen("wifi");
+        let filtered = s.filtered_networks();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].0, 0);
+        assert_eq!(filtered[0].1.ssid, "我的WiFi-5G");
+
+        let s = screen("办公");
+        let filtered = s.filtered_networks();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].0, 2);
+        assert_eq!(filtered[0].1.ssid, "办公室网络");
+    }
+
+    #[test]
+    fn filter_trims_query_and_handles_no_match() {
+        let s = screen("  yjbhR  ");
+        let filtered = s.filtered_networks();
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].0, 1);
+
+        let s = screen("不存在的网络");
+        assert!(s.filtered_networks().is_empty());
     }
 }
