@@ -93,4 +93,16 @@ impl BruteforceApp {
         self.persist_state();
         Task::none()
     }
+
+    /// Handle search query changes (filters the network list by SSID)
+    pub fn handle_search_query_changed(&mut self, query: String) -> Task<Message> {
+        self.scan_capture_screen.search_query = query;
+        Task::none()
+    }
+
+    /// Clear the network search query
+    pub fn handle_clear_search(&mut self) -> Task<Message> {
+        self.scan_capture_screen.search_query.clear();
+        Task::none()
+    }
 }

@@ -138,6 +138,8 @@ impl BruteforceApp {
             Message::SelectNetwork(idx) => self.handle_select_network(idx),
             Message::SelectChannel(channel) => self.handle_select_channel(channel),
             Message::InterfaceSelected(interface) => self.handle_interface_selected(interface),
+            Message::SearchQueryChanged(query) => self.handle_search_query_changed(query),
+            Message::ClearSearch => self.handle_clear_search(),
 
             // Capture
             Message::BrowseCaptureFile => self.handle_browse_capture_file(),
